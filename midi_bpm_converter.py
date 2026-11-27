@@ -1,6 +1,12 @@
 import argparse
-import os
+import math
+from pathlib import Path
 import mido
+
+
+PROJECT_DIR = Path(__file__).resolve().parent
+INPUT_DIR = PROJECT_DIR / "inputs"
+OUTPUT_DIR = PROJECT_DIR / "outputs"
 
 
 def detect_bpm(mid):
@@ -16,13 +22,22 @@ def count_notes(mid):
 
 
 parser = argparse.ArgumentParser(
+    prog="MIDI BPM Converter",
     description="Rescale MIDI note ticks to match a new BPM without changing playback speed.")
-parser.add_argument("input_file", help="Path or filename of the input MIDI file")
+parser.add_argument("input_file", help="Filename of a MIDI file in the inputs folder")
 parser.add_argument("--new", type=float, default=75.0, help="Target BPM (default: 75)")
 parser.add_argument("--old", type=float, default=None, help="Optional: override detected original BPM")
 args = parser.parse_args()
 
-mid = mido.MidiFile(args.input_file)
+if Path(args.input_file).name != args.input_file:
+    parser.error("input_file must be a filename in the inputs folder, not a path")
+if not math.isfinite(args.new) or args.new <= 0:
+    parser.error("--new must be a finite number greater than 0")
+if args.old is not None and (not math.isfinite(args.old) or args.old <= 0):
+    parser.error("--old must be a finite number greater than 0")
+
+input_path = INPUT_DIR / args.input_file
+mid = mido.MidiFile(input_path)
 orig_duration = mid.length
 orig_notes = count_notes(mid)
 old_bpm = args.old if args.old is not None else detect_bpm(mid)
@@ -49,8 +64,9 @@ for track in mid.tracks:
 if not has_tempo and len(mid.tracks) > 0:
     mid.tracks[0].insert(0, mido.MetaMessage("set_tempo", tempo=mido.bpm2tempo(args.new), time=0))
 
-base, ext = os.path.splitext(args.input_file)
-output_file = f"{base}_{int(args.new)}bpm{ext}"
+input_name = Path(args.input_file)
+output_file = OUTPUT_DIR / f"{input_name.stem}_{args.new:g}bpm{input_name.suffix}"
+OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 mid.save(output_file)
 
 # Reload and verify the saved file
